@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AETHER // 3D Hologram AI Calendar v9</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, sans-serif; }
+    body {
+      background: radial-gradient(circle at 50% 20%, #091e3a 0%, #030711 65%, #000 100%);
+      color: #dff6ff;
+      min-height: 100vh;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 14px 56px;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0, 229, 255, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .app { position: relative; z-index: 1; width: 100%; max-width: 1020px; }
+
+    .header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 14px 18px; border-radius: 16px;
+      background: rgba(8, 25, 48, 0.72); border: 1px solid rgba(0, 229, 255, 0.3);
+      backdrop-filter: blur(12px); box-shadow: 0 0 25px rgba(0, 229, 255, 0.12);
+    }
+    .brand { font-size: 1.08rem; font-weight: 700; letter-spacing: 2px; color: #00e5ff; }
+    .status-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .wake-badge {
+      padding: 5px 11px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; cursor: pointer;
+      background: rgba(123, 188, 209, 0.14); color: #9beeff; border: 1px solid rgba(155, 238, 255, 0.3);
+    }
+    .wake-badge.armed {
+      background: rgba(120, 255, 214, 0.18); color: #78ffd6; border-color: #78ffd6;
+      box-shadow: 0 0 12px rgba(120, 255, 214, 0.35);
+    }
+    .status { font-size: 0.82rem; color: #7ce8ff; }
+
+    .holo-stage {
+      margin-top: 18px;
+      perspective: 1100px;
+      display: flex; flex-direction: column; align-items: center;
+      touch-action: none;
+      user-select: none;
+    }
+    .holo-ring-wrap {
+      position: relative; width: 220px; height: 220px;
+      display: flex; align-items: center; justify-content: center;
+      transform-style: preserve-3d;
+      cursor: grab;
+      transition: transform 0.08s linear;
+    }
+    .holo-ring-wrap:active { cursor: grabbing; }
+    .ring {
+      position: absolute; border-radius: 50%;
+      border: 1.5px solid rgba(0, 229, 255, 0.55);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.25), inset 0 0 18px rgba(0, 229, 255, 0.12);
+    }
+    .ring-1 { width: 205px; height: 205px; animation: spin 16s linear infinite; border-style: dashed; }
+    .ring-2 { width: 164px; height: 164px; transform: rotateX(62deg); animation: spinRev 10s linear infinite; border-color: rgba(120, 255, 214, 0.5); }
+    .ring-3 { width: 120px; height: 120px; animation: pulse 2.6s ease-in-out infinite; background: radial-gradient(circle, rgba(0, 229, 255, 0.16), transparent 70%); }
+    .holo-ring-wrap.aether-awake .ring { border-color: #78ffd6; box-shadow: 0 0 24px rgba(120, 255, 214, 0.45); }
+    .core-text { text-align: center; z-index: 2; text-shadow: 0 0 12px rgba(0, 229, 255, 0.8); }
+    .core-day { font-size: 0.72rem; letter-spacing: 1.5px; color: #78ffd6; text-transform: uppercase; }
+    .core-date { font-size: 1.45rem; font-weight: 700; color: #fff; margin: 2px 0; }
+    .core-sub { font-size: 0.74rem; color: #9beeff; }
+
+    .hand-cursor {
+      position: fixed; width: 22px; height: 22px; border-radius: 50%;
+      border: 2px solid #78ffd6; background: rgba(120, 255, 214, 0.22);
+      box-shadow: 0 0 16px #78ffd6; pointer-events: none; z-index: 999;
+      transform: translate(-50%, -50%); display: none;
+    }
+
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes spinRev { from { transform: rotateX(62deg) rotate(360deg); } to { transform: rotateX(62deg) rotate(0deg); } }
+    @keyframes pulse { 0%, 100% { transform: scale(0.96); opacity: 0.78; } 50% { transform: scale(1.05); opacity: 1; } }
+
+    .gesture-bar {
+      margin-top: 14px; width: 100%;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; border-radius: 14px;
+      background: rgba(8, 25, 48, 0.65); border: 1px solid rgba(0, 229, 255, 0.25);
+    }
+    .cam-preview {
+      width: 112px; height: 74px; border-radius: 10px; object-fit: cover; transform: scaleX(-1);
+      border: 1px solid rgba(0, 229, 255, 0.4); display: none;
+    }
+
+    .month-bar {
+      margin-top: 12px; width: 100%;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; border-radius: 14px;
+      background: rgba(8, 25, 48, 0.65); border: 1px solid rgba(0, 229, 255, 0.25);
+    }
+    .month-label { font-size: 1rem; font-weight: 700; color: #78ffd6; }
+
+    .days-grid {
+      margin-top: 12px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px;
+      width: 100%;
+    }
+    .day-card {
+      padding: 10px 8px; border-radius: 12px; cursor: pointer;
+      background: rgba(10, 32, 60, 0.55);
+      border: 1px solid rgba(0, 229, 255, 0.2);
+      transition: transform 0.18s ease, border-color 0.18s ease;
+      text-align: center;
+    }
+    .day-card:hover { transform: translateY(-2px); border-color: #00e5ff; }
+    .day-card.active { border-color: #78ffd6; background: rgba(0, 229, 255, 0.18); box-shadow: 0 0 14px rgba(120, 255, 214, 0.22); }
+    .day-num { font-size: 1.15rem; font-weight: 700; color: #fff; }
+    .day-wk { font-size: 0.7rem; color: #8beaff; text-transform: uppercase; }
+    .day-count { font-size: 0.68rem; color: #78ffd6; margin-top: 2px; }
+
+    .panel {
+      margin-top: 18px; padding: 16px; border-radius: 16px;
+      background: rgba(7, 22, 42, 0.78);
+      border: 1px solid rgba(0, 229, 255, 0.3);
+    }
+    .panel-title { font-size: 0.92rem; font-weight: 700; color: #78ffd6; margin-bottom: 10px; letter-spacing: 0.8px; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; }
+    input[type="text"], textarea, select {
+      padding: 11px 13px; border-radius: 12px;
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      background: rgba(2, 11, 24, 0.9); color: #fff; font-size: 0.92rem; outline: none;
+    }
+    .controls input[type="text"] { flex: 1; min-width: 220px; }
+    textarea { width: 100%; min-height: 64px; resize: vertical; margin-top: 8px; }
+    input:focus, textarea:focus, select:focus { border-color: #78ffd6; }
+
+    button {
+      padding: 10px 14px; border-radius: 12px; border: none; cursor: pointer;
+      font-weight: 600; font-size: 0.86rem; transition: transform 0.14s ease, opacity 0.2s ease;
+    }
+    button:active { transform: scale(0.97); }
+    .btn-mic { background: linear-gradient(135deg, #00e5ff, #0088ff); color: #02101d; }
+    .btn-mic.listening { background: linear-gradient(135deg, #ff5e7e, #ff9a44); color: #fff; }
+    .btn-add { background: linear-gradient(135deg, #78ffd6, #00c49a); color: #021812; }
+    .btn-sec { background: rgba(0, 229, 255, 0.15); color: #9beeff; border: 1px solid rgba(0, 229, 255, 0.35); }
+    .btn-warn { background: linear-gradient(135deg, #ffd166, #f4a261); color: #1b1202; }
+    .btn-del { background: rgba(255, 80, 110, 0.2); color: #ff8fa3; padding: 6px 10px; font-size: 0.78rem; }
+
+    .ai-reply {
+      margin-top: 12px; padding: 11px 14px; border-radius: 10px;
+      background: rgba(0, 229, 255, 0.08); border-left: 3px solid #00e5ff;
+      font-size: 0.9rem; color: #d6f7ff; line-height: 1.45;
+    }
+    .confirm-box {
+      margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+      background: rgba(0, 229, 255, 0.12); border: 1px solid rgba(120, 255, 214, 0.55);
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    }
+    .conflict-box {
+      margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+      background: rgba(255, 209, 102, 0.12); border: 1px solid rgba(255, 209, 102, 0.55);
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    }
+    .box-detail { font-size: 0.88rem; color: #e8fbff; line-height: 1.4; }
+    .conflict-text { font-size: 0.88rem; color: #ffe8a3; line-height: 1.4; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 18px; }
+    .sub-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+    .event-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 11px 14px; margin-bottom: 8px; border-radius: 12px;
+      background: rgba(0, 229, 255, 0.07); border: 1px solid rgba(0, 229, 255, 0.2);
+    }
+    .event-time { font-weight: 700; color: #00e5ff; font-size: 0.85rem; }
+    .event-title { font-size: 0.92rem; color: #fff; }
+    .tag-yearly {
+      display: inline-block; margin-left: 8px; padding: 2px 7px; border-radius: 999px;
+      font-size: 0.7rem; background: rgba(255, 209, 102, 0.18); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.4);
+    }
+    .empty { font-size: 0.85rem; color: #7ca8b8; padding: 6px 0; }
+  </style>
+</head>
+<body>
+  <div class="hand-cursor" id="handCursor"></div>
+  <video class="cam-preview" id="camVideo" playsinline autoplay muted></video>
+
+  <div class="app">
+    <div class="header">
+      <div class="brand">AETHER // HOLO-CALENDAR v9</div>
+      <div class="status-wrap">
+        <span class="wake-badge" id="wakeBadge" title="Tap to wake Aether manually">STANDBY — SAY "AETHER"</span>
+        <span class="status" id="clockStatus">IST SYNC</span>
+      </div>
+    </div>
+
+    <div class="holo-stage" id="holoStage">
+      <div class="holo-ring-wrap" id="holoRingWrap">
+        <div class="ring ring-1"></div>
+        <div class="ring ring-2"></div>
+        <div class="ring ring-3"></div>
+        <div class="core-text">
+          <div class="core-day" id="coreDay">SELECTED NODE</div>
+          <div class="core-date" id="coreDate">--</div>
+          <div class="core-sub" id="coreCount">0 Slots</div>
+        </div>
+      </div>
+
+      <div class="gesture-bar">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button class="btn-sec" id="handCamBtn" type="button">Hand Gesture Cam</button>
+          <button class="btn-sec" id="resetHoloBtn" type="button">Reset 3D View</button>
+        </div>
+        <div style="font-size:0.78rem; color:#9beeff;" id="gestureHint">
+          Normal phone/laptop screen-laye work aagum • Drag to rotate • Pinch/tap to select
+        </div>
+      </div>
+
+      <div class="month-bar">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button class="btn-sec" id="prevMonthBtn" type="button">Prev Month</button>
+          <select id="monthSelect"></select>
+          <select id="yearSelect"></select>
+          <button class="btn-sec" id="nextMonthBtn" type="button">Next Month</button>
+        </div>
+        <div class="month-label" id="monthBanner">MONTH</div>
+      </div>
+
+      <div class="days-grid" id="daysGrid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">VOICE DIRECT "OK SCHEDULE" & BUTTON PREVIEW CONFIRM</div>
+      <div class="controls">
+        <button class="btn-mic" id="micBtn" type="button">Hands-Free Mic</button>
+        <input type="text" id="cmdInput" placeholder='Say/type: "Aether tomorrow 5 PM dentist" then voice "OK schedule"' />
+        <button class="btn-add" id="addBtn" type="button">Preview Detail</button>
+        <button class="btn-sec" id="briefBtn" type="button">Daily Briefing</button>
+      </div>
+
+      <div class="confirm-box" id="confirmBox">
+        <div class="box-detail" id="confirmText"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-add" id="okConfirmBtn" type="button">OK — Schedule Now</button>
+          <button class="btn-sec" id="cancelConfirmBtn" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div class="conflict-box" id="conflictBox">
+        <div class="conflict-text" id="conflictText"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-warn" id="shift1HrBtn" type="button">Shift +1 Hr</button>
+          <button class="btn-add" id="nextFreeBtn" type="button">Next Free Slot</button>
+          <button class="btn-sec" id="cancelConflictBtn" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div class="ai-reply" id="aiReply">
+        Voice-la "OK schedule" sonna direct-ah schedule aagidum machan; button/hand-la preview kaati "OK — Schedule Now" button click panna schedule aagum.
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-title">SMART AUTO-BLOCKER (SELECTED DAY)</div>
+        <textarea id="tasksInput" placeholder="One task per line, e.g.:&#10;Lab record review&#10;DSA practice&#10;Group project sync"></textarea>
+        <div class="sub-actions">
+          <button class="btn-add" id="autoBlockBtn" type="button">Auto-Block Free Slots</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">EMAIL / MESSAGE TO EVENT EXTRACTOR</div>
+        <textarea id="msgInput" placeholder="Paste message/email, e.g.:&#10;Uncle birthday on Dec 6 at 9 AM or Exam on Jan 12 at 10 AM"></textarea>
+        <div class="sub-actions">
+          <button class="btn-sec" id="extractMsgBtn" type="button">Preview From Message</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title" id="eventsTitle">SCHEDULED HOLO-SLOTS</div>
+      <div id="eventsList"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "aether_holo_events_v9";
+    const WAKE_REGEX = /\b(?:hey\s+)?(?:aether|theater|either|ether|ather|heather|aither)\b/i;
+    const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const MONTH_MAP = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 };
+
+    const nowInit = new Date();
+    let viewYear = nowInit.getFullYear();
+    let viewMonth = nowInit.getMonth();
+    let selectedDay = nowInit.getDate();
+
+    let rotX = 0;
+    let rotY = 0;
+    let holoScale = 1;
+    let isDraggingHolo = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let pinchStartDist = null;
+    let pinchStartScale = 1;
+
+    let handCamRunning = false;
+    let cameraObj = null;
+    let handsModel = null;
+    let pinchCooldown = false;
+
+    let pendingPreviewEvent = null;
+    let pendingConflictEvent = null;
+    let aetherAwake = false;
+    let wakeTimeout = null;
+    let handsFreeActive = false;
+    let triggeredReminders = new Set();
+    let events = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    function pad2(n) { return String(n).padStart(2, "0"); }
+
+    function makeDateKey(year, monthIndex, day) {
+      const maxD = new Date(year, monthIndex + 1, 0).getDate();
+      const safeDay = Math.min(Math.max(1, day), maxD);
+      return `${year}-${pad2(monthIndex + 1)}-${pad2(safeDay)}`;
+    }
+
+    function getTodayKey() {
+      const d = new Date();
+      return makeDateKey(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+
+    function saveEvents() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+    }
+
+    if (events.length === 0) {
+      events = [
+        { id: crypto.randomUUID(), dateKey: getTodayKey(), hour: 18, title: "Evening Gym Session", yearly: false }
+      ];
+      saveEvents();
+    }
+
+    function applyHoloTransform() {
+      const wrap = document.getElementById("holoRingWrap");
+      wrap.style.transform = `scale(${holoScale.toFixed(2)}) rotateX(${rotX.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg)`;
+    }
+
+    const holoRingWrap = document.getElementById("holoRingWrap");
+    holoRingWrap.addEventListener("pointerdown", (e) => {
+      isDraggingHolo = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!isDraggingHolo) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      rotY = Math.max(-65, Math.min(65, rotY + dx * 0.45));
+      rotX = Math.max(-45, Math.min(45, rotX - dy * 0.45));
+      applyHoloTransform();
+    });
+
+    window.addEventListener("pointerup", () => { isDraggingHolo = false; });
+
+    holoRingWrap.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy);
+        pinchStartScale = holoScale;
+      }
+    }, { passive: true });
+
+    holoRingWrap.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDist) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        holoScale = Math.max(0.75, Math.min(1.45, pinchStartScale * (dist / pinchStartDist)));
+        applyHoloTransform();
+      }
+    }, { passive: true });
+
+    holoRingWrap.addEventListener("touchend", () => { pinchStartDist = null; });
+
+    document.getElementById("resetHoloBtn").onclick = () => {
+      rotX = 0; rotY = 0; holoScale = 1;
+      applyHoloTransform();
+      document.getElementById("gestureHint").textContent = "3D hologram view reset aagiduchu machan.";
+    };
+
+    async function toggleHandCam() {
+      const btn = document.getElementById("handCamBtn");
+      const video = document.getElementById("camVideo");
+      const cursor = document.getElementById("handCursor");
+
+      if (handCamRunning) {
+        handCamRunning = false;
+        btn.textContent = "Hand Gesture Cam";
+        video.style.display = "none";
+        cursor.style.display = "none";
+        if (video.srcObject) {
+          video.srcObject.getTracks().forEach(t => t.stop());
+          video.srcObject = null;
+        }
+        return;
+      }
+
+      if (typeof Hands === "undefined" || typeof Camera === "undefined") {
+        document.getElementById("gestureHint").textContent = "Hand tracking library load aagala—touch/drag vachu 3D rotate pannalam.";
+        return;
+      }
+
+      try {
+        handsModel = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        handsModel.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.65,
+          minTrackingConfidence: 0.6
+        });
+
+        handsModel.onResults((results) => {
+          if (!handCamRunning) return;
+          if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+            cursor.style.display = "none";
+            return;
+          }
+          const lm = results.multiHandLandmarks[0];
+          const indexTip = lm[8];
+          const thumbTip = lm[4];
+
+          const screenX = (1 - indexTip.x) * window.innerWidth;
+          const screenY = indexTip.y * window.innerHeight;
+          cursor.style.display = "block";
+          cursor.style.left = `${screenX}px`;
+          cursor.style.top = `${screenY}px`;
+
+          rotY = ((1 - indexTip.x) - 0.5) * 110;
+          rotX = (0.5 - indexTip.y) * 70;
+          applyHoloTransform();
+
+          const pinchDist = Math.hypot(indexTip.x - thumbTip.x, indexTip.y - thumbTip.y);
+          if (pinchDist < 0.05 && !pinchCooldown) {
+            pinchCooldown = true;
+            const targetEl = document.elementFromPoint(screenX, screenY);
+            if (targetEl) {
+              const card = targetEl.closest(".day-card");
+              if (card) card.click();
+              else if (targetEl.tagName === "BUTTON") targetEl.click();
+            }
+            setTimeout(() => { pinchCooldown = false; }, 700);
+          }
+        });
+
+        cameraObj = new Camera(video, {
+          onFrame: async () => {
+            if (handCamRunning && handsModel) {
+              await handsModel.send({ image: video });
+            }
+          },
+          width: 320,
+          height: 240
+        });
+
+        await cameraObj.start();
+        handCamRunning = true;
+        btn.textContent = "Stop Hand Cam";
+        video.style.display = "block";
+        document.getElementById("gestureHint").textContent = "Hand move pannina 3D hologram rotate aagum; pinch panna select/tap aagum!";
+      } catch (_) {
+        document.getElementById("gestureHint").textContent = "Camera permission kidaikkala—touch/mouse drag vachu hologram rotate pannalam.";
+      }
+    }
+
+    document.getElementById("handCamBtn").onclick = toggleHandCam;
+
+    function formatHour(h) {
+      const period = h >= 12 ? "PM" : "AM";
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return `${h12}:00 ${period}`;
+    }
+
+    function speak(text) {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = 1.02;
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function setReply(msg, shouldSpeak = false) {
+      document.getElementById("aiReply").textContent = msg;
+      if (shouldSpeak) speak(msg);
+    }
+
+    function setAetherAwake(active) {
+      aetherAwake = active;
+      const badge = document.getElementById("wakeBadge");
+      const ringWrap = document.getElementById("holoRingWrap");
+      if (active) {
+        badge.textContent = "AETHER ACTIVE";
+        badge.classList.add("armed");
+        ringWrap.classList.add("aether-awake");
+        clearTimeout(wakeTimeout);
+        wakeTimeout = setTimeout(() => setAetherAwake(false), 30000);
+      } else {
+        badge.textContent = 'STANDBY — SAY "AETHER"';
+        badge.classList.remove("armed");
+        ringWrap.classList.remove("aether-awake");
+      }
+    }
+
+    document.getElementById("wakeBadge").onclick = () => {
+      setAetherAwake(true);
+      setReply("Aether active machan! Schedule sollunga, apram voice-la 'OK schedule' sollunga.", true);
+    };
+
+    function getEventsForDate(year, monthIndex, day) {
+      const targetKey = makeDateKey(year, monthIndex, day);
+      const mmdd = `${pad2(monthIndex + 1)}-${pad2(day)}`;
+      return events.filter(ev => {
+        if (ev.dateKey === targetKey) return true;
+        if (ev.yearly && ev.dateKey.slice(5) === mmdd && year >= parseInt(ev.dateKey.slice(0, 4), 10)) {
+          return true;
+        }
+        return false;
+      }).sort((a, b) => a.hour - b.hour);
+    }
+
+    function isVoiceConfirmCommand(text) {
+      const cleaned = text.toLowerCase().replace(new RegExp(WAKE_REGEX.source, "gi"), "").trim();
+      const hasTime = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|mani|hour|hrs)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/.test(cleaned);
+      const matchesOk = /^(?:ok|okay|o\.?k\.?|yes|confirm|allocate|sari|schedule(?:\s+it|\s+now|\s+pannu)?|ok\s+schedule(?:\s+pannu|\s+now)?|okay\s+schedule)$/i.test(cleaned);
+      return !hasTime && (matchesOk || (/\b(?:ok|okay|sari|confirm)\b/.test(cleaned) && cleaned.split(/\s+/).length <= 4));
+    }
+
+    function parseStrictSchedule(rawText) {
+      const text = rawText.trim();
+      if (!text) return { error: "Command empty-ah irukku machan. Date + time + event sollunga." };
+
+      const lower = text.toLowerCase();
+      const baseDate = new Date(viewYear, viewMonth, selectedDay);
+
+      if (/\b(day\s+after\s+tomorrow|naalaikku\s+marunaal|marunaal)\b/.test(lower)) {
+        const t = new Date(); t.setDate(t.getDate() + 2);
+        baseDate.setFullYear(t.getFullYear(), t.getMonth(), t.getDate());
+      } else if (/\b(tomorrow|naalaikku|nalai)\b/.test(lower)) {
+        const t = new Date(); t.setDate(t.getDate() + 1);
+        baseDate.setFullYear(t.getFullYear(), t.getMonth(), t.getDate());
+      } else if (/\b(today|innikku|inaikku)\b/.test(lower)) {
+        const t = new Date();
+        baseDate.setFullYear(t.getFullYear(), t.getMonth(), t.getDate());
+      }
+
+      const mMatch = lower.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})\b|\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/);
+      if (mMatch) {
+        const mName = (mMatch[1] || mMatch[4]).slice(0, 3);
+        const dayNum = parseInt(mMatch[2] || mMatch[3], 10);
+        const mIdx = MONTH_MAP[mName];
+        const cur = new Date();
+        let y = cur.getFullYear();
+        if (mIdx < cur.getMonth() || (mIdx === cur.getMonth() && dayNum < cur.getDate())) {
+          y += 1;
+        }
+        baseDate.setFullYear(y, mIdx, dayNum);
+      } else {
+        const dayOnlyMatch = lower.match(/\bday\s+(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)\b/);
+        if (dayOnlyMatch) {
+          const dNum = parseInt(dayOnlyMatch[1] || dayOnlyMatch[2], 10);
+          const maxD = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0).getDate();
+          if (dNum >= 1 && dNum <= maxD) baseDate.setDate(dNum);
+        }
+      }
+
+      const ampmMatch = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+      const h24Match = lower.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      const explicitTimeMatch = lower.match(/\b(\d{1,2})\s*(?:mani|hour|hrs|o'clock)\b|\b(?:at|around|sharp)\s+(\d{1,2})\b/);
+
+      let hour = null;
+      if (ampmMatch) {
+        let h = parseInt(ampmMatch[1], 10);
+        const mer = ampmMatch[3];
+        if (mer === "pm" && h < 12) h += 12;
+        if (mer === "am" && h === 12) h = 0;
+        hour = Math.min(23, Math.max(0, h));
+      } else if (h24Match) {
+        hour = parseInt(h24Match[1], 10);
+      } else if (explicitTimeMatch) {
+        let h = parseInt(explicitTimeMatch[1] || explicitTimeMatch[2], 10);
+        if (lower.includes("evening") || lower.includes("night") || (h >= 1 && h <= 7 && !lower.includes("morning"))) {
+          if (h < 12) h += 12;
+        }
+        hour = Math.min(23, Math.max(0, h));
+      }
+
+      if (hour === null) {
+        return {
+          error: "Time clear-ah illa machan. E.g., 'Tomorrow 5 PM dentist' illa 'Dec 10 9 AM uncle birthday' nu sollunga."
+        };
+      }
+
+      const yearly = /\b(birthday|bday|anniversary|yearly|every\s+year)\b/.test(lower);
+
+      let title = text
+        .replace(new RegExp(WAKE_REGEX.source, "gi"), "")
+        .replace(/\b(day\s+after\s+tomorrow|naalaikku\s+marunaal|marunaal|today|tomorrow|innikku|inaikku|naalaikku|nalai|at|around|sharp|on|add|schedule|book|fix|mani|hour|hrs|o'clock|ku|evening|morning|night|please|quicker|quick|day)\b/gi, "")
+        .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b/gi, "")
+        .replace(/\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/gi, "")
+        .replace(/\b\d{1,2}(?:st|nd|rd|th)?(?::\d{2})?\s*(am|pm)?\b/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!title || title.length < 2) {
+        return { error: "Endha event nu clear-ah sollunga machan (e.g., 'dentist', 'uncle birthday')." };
+      }
+
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+      const y = baseDate.getFullYear();
+      const m = baseDate.getMonth();
+      const d = baseDate.getDate();
+
+      return {
+        data: {
+          year: y,
+          month: m,
+          day: d,
+          dateKey: makeDateKey(y, m, d),
+          hour,
+          title,
+          yearly
+        }
+      };
+    }
+
+    function hasClash(year, monthIndex, day, hour) {
+      return getEventsForDate(year, monthIndex, day).some(e => e.hour === hour);
+    }
+
+    function findNextFreeHour(year, monthIndex, day, startHour) {
+      const taken = new Set(getEventsForDate(year, monthIndex, day).map(e => e.hour));
+      for (let h = startHour; h <= 22; h++) {
+        if (!taken.has(h)) return h;
+      }
+      for (let h = 7; h < startHour; h++) {
+        if (!taken.has(h)) return h;
+      }
+      return null;
+    }
+
+    function insertEvent(ev) {
+      events.push({
+        id: crypto.randomUUID(),
+        dateKey: ev.dateKey,
+        hour: ev.hour,
+        title: ev.title,
+        yearly: Boolean(ev.yearly)
+      });
+      events.sort((a, b) => a.hour - b.hour);
+      saveEvents();
+      viewYear = ev.year;
+      viewMonth = ev.month;
+      selectedDay = ev.day;
+      render();
+    }
+
+    function hideBoxes() {
+      pendingPreviewEvent = null;
+      pendingConflictEvent = null;
+      document.getElementById("confirmBox").style.display = "none";
+      document.getElementById("conflictBox").style.display = "none";
+    }
+
+    function commitParsedEvent(parsed) {
+      const prettyDate = `${MONTHS[parsed.month].slice(0, 3)} ${parsed.day}, ${parsed.year}`;
+      const repeatNote = parsed.yearly ? " (Yearly repeat enabled)" : "";
+
+      if (hasClash(parsed.year, parsed.month, parsed.day, parsed.hour)) {
+        pendingConflictEvent = parsed;
+        document.getElementById("conflictText").textContent =
+          `${prettyDate} ${formatHour(parsed.hour)}-la already slot irukku. "${parsed.title}"-ah thalli vaikkava?`;
+        document.getElementById("conflictBox").style.display = "flex";
+        setReply(`Clash irukku machan on ${prettyDate} at ${formatHour(parsed.hour)}. Shift or Next Free choose pannu.`);
+        return;
+      }
+
+      insertEvent(parsed);
+      setReply(`Scheduled "${parsed.title}" on ${prettyDate} at ${formatHour(parsed.hour)}${repeatNote}.`, true);
+    }
+
+    function confirmPendingEventDirect() {
+      if (!pendingPreviewEvent) {
+        setReply("Confirm panna pending event illa machan—first event & time sollunga.");
+        return;
+      }
+      const evToSave = pendingPreviewEvent;
+      hideBoxes();
+      commitParsedEvent(evToSave);
+    }
+
+    function previewDetailCommand(rawText) {
+      const cleaned = rawText.trim();
+      if (!cleaned) return;
+
+      hideBoxes();
+      const result = parseStrictSchedule(cleaned);
+      if (result.error) {
+        setReply(result.error, true);
+        return;
+      }
+
+      const parsed = result.data;
+      pendingPreviewEvent = parsed;
+      const prettyDate = `${MONTHS[parsed.month].slice(0, 3)} ${parsed.day}, ${parsed.year}`;
+      const clashStatus = hasClash(parsed.year, parsed.month, parsed.day, parsed.hour) ? "Clash exists (will ask move)" : "Slot free";
+      const repeatStatus = parsed.yearly ? " | Yearly: Yes" : "";
+
+      document.getElementById("confirmText").innerHTML =
+        `<strong>Aether Detail:</strong> "${parsed.title}" on <strong>${prettyDate}</strong> at <strong>${formatHour(parsed.hour)}</strong> (${clashStatus}${repeatStatus}). Schedule pannalama?`;
+      document.getElementById("confirmBox").style.display = "flex";
+      setReply(`Detail ready machan: "${parsed.title}" on ${prettyDate} at ${formatHour(parsed.hour)}. Voice-la "OK schedule" sollunga or button click pannunga.`, true);
+    }
+
+    document.getElementById("okConfirmBtn").onclick = confirmPendingEventDirect;
+
+    document.getElementById("cancelConfirmBtn").onclick = () => {
+      hideBoxes();
+      setReply("Preview cancel pannitten machan.");
+    };
+
+    document.getElementById("shift1HrBtn").onclick = () => {
+      if (!pendingConflictEvent) return;
+      const targetHour = Math.min(23, pendingConflictEvent.hour + 1);
+      if (hasClash(pendingConflictEvent.year, pendingConflictEvent.month, pendingConflictEvent.day, targetHour)) {
+        setReply(`${formatHour(targetHour)}-layum clash irukku machan. 'Next Free Slot' click pannu.`);
+        return;
+      }
+      const updated = { ...pendingConflictEvent, hour: targetHour };
+      hideBoxes();
+      insertEvent(updated);
+      setReply(`Moved "${updated.title}" +1 hr to ${formatHour(targetHour)}.`, true);
+    };
+
+    document.getElementById("nextFreeBtn").onclick = () => {
+      if (!pendingConflictEvent) return;
+      const freeHr = findNextFreeHour(pendingConflictEvent.year, pendingConflictEvent.month, pendingConflictEvent.day, pendingConflictEvent.hour + 1);
+      if (freeHr === null) {
+        setReply("Andha naal full-ah slots book aagi irukku machan.");
+        return;
+      }
+      const updated = { ...pendingConflictEvent, hour: freeHr };
+      hideBoxes();
+      insertEvent(updated);
+      setReply(`Scheduled "${updated.title}" at next free slot ${formatHour(freeHr)}.`, true);
+    };
+
+    document.getElementById("cancelConflictBtn").onclick = () => {
+      hideBoxes();
+      setReply("Conflict event cancel pannitten machan.");
+    };
+
+    document.getElementById("autoBlockBtn").onclick = () => {
+      const raw = document.getElementById("tasksInput").value.trim();
+      if (!raw) {
+        setReply("Auto-block panna tasks list type pannu machan.");
+        return;
+      }
+      const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const dateKey = makeDateKey(viewYear, viewMonth, selectedDay);
+      let cursor = 9;
+      let added = 0;
+
+      for (const task of lines) {
+        const freeHr = findNextFreeHour(viewYear, viewMonth, selectedDay, cursor);
+        if (freeHr === null) break;
+        const title = task.charAt(0).toUpperCase() + task.slice(1);
+        insertEvent({ year: viewYear, month: viewMonth, day: selectedDay, dateKey, hour: freeHr, title, yearly: false });
+        cursor = freeHr + 1;
+        added++;
+      }
+
+      document.getElementById("tasksInput").value = "";
+      setReply(`${added} tasks-ah ${MONTHS[viewMonth].slice(0,3)} ${selectedDay} free slots-la allocate pannitten machan.`, true);
+    };
+
+    document.getElementById("extractMsgBtn").onclick = () => {
+      const msg = document.getElementById("msgInput").value.trim();
+      if (!msg) {
+        setReply("Email or WhatsApp message paste pannu machan.");
+        return;
+      }
+      document.getElementById("msgInput").value = "";
+      previewDetailCommand(msg);
+    };
+
+    document.getElementById("briefBtn").onclick = () => {
+      const now = new Date();
+      const todayList = getEventsForDate(now.getFullYear(), now.getMonth(), now.getDate());
+      if (todayList.length === 0) {
+        setReply("Innikku unakku free day machan—no scheduled slots yet.", true);
+        return;
+      }
+      const summary = todayList.map(e => `${formatHour(e.hour)} ${e.title}`).join(", ");
+      setReply(`Innikku unakku ${todayList.length} slots irukku: ${summary}.`, true);
+    };
+
+    function populateMonthYearSelectors() {
+      const mSel = document.getElementById("monthSelect");
+      const ySel = document.getElementById("yearSelect");
+      mSel.innerHTML = MONTHS.map((m, idx) => `<option value="${idx}">${m}</option>`).join("");
+      const curY = new Date().getFullYear();
+      let yHtml = "";
+      for (let y = curY - 1; y <= curY + 5; y++) {
+        yHtml += `<option value="${y}">${y}</option>`;
+      }
+      ySel.innerHTML = yHtml;
+    }
+
+    function changeMonth(delta) {
+      const d = new Date(viewYear, viewMonth + delta, 1);
+      viewYear = d.getFullYear();
+      viewMonth = d.getMonth();
+      const maxD = new Date(viewYear, viewMonth + 1, 0).getDate();
+      selectedDay = Math.min(selectedDay, maxD);
+      render();
+    }
+
+    function render() {
+      document.getElementById("monthSelect").value = String(viewMonth);
+      document.getElementById("yearSelect").value = String(viewYear);
+      document.getElementById("monthBanner").textContent = `${MONTHS[viewMonth].toUpperCase()} ${viewYear}`;
+
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      if (selectedDay > daysInMonth) selectedDay = daysInMonth;
+
+      const daysGrid = document.getElementById("daysGrid");
+      daysGrid.innerHTML = "";
+
+      for (let dNum = 1; dNum <= daysInMonth; dNum++) {
+        const dt = new Date(viewYear, viewMonth, dNum);
+        const wk = dt.toLocaleDateString("en-IN", { weekday: "short" });
+        const count = getEventsForDate(viewYear, viewMonth, dNum).length;
+        const card = document.createElement("div");
+        card.className = `day-card ${dNum === selectedDay ? "active" : ""}`;
+        card.innerHTML = `
+          <div class="day-wk">${wk}</div>
+          <div class="day-num">${dNum}</div>
+          <div class="day-count">${count} ${count === 1 ? "slot" : "slots"}</div>
+        `;
+        card.onclick = () => { selectedDay = dNum; render(); };
+        daysGrid.appendChild(card);
+      }
+
+      const activeDate = new Date(viewYear, viewMonth, selectedDay);
+      const dayEvents = getEventsForDate(viewYear, viewMonth, selectedDay);
+
+      document.getElementById("coreDay").textContent =
+        activeDate.toLocaleDateString("en-IN", { weekday: "long" }).toUpperCase();
+      document.getElementById("coreDate").textContent =
+        `${MONTHS[viewMonth].slice(0, 3)} ${selectedDay}`;
+      document.getElementById("coreCount").textContent =
+        `${dayEvents.length} ${dayEvents.length === 1 ? "Slot" : "Slots"}`;
+
+      document.getElementById("eventsTitle").textContent =
+        `SLOTS // ${MONTHS[viewMonth].toUpperCase()} ${selectedDay}, ${viewYear}`;
+
+      const listEl = document.getElementById("eventsList");
+      if (dayEvents.length === 0) {
+        listEl.innerHTML = `<div class="empty">No slots on this day yet. Say "Aether" + date + time + event to preview & confirm.</div>`;
+      } else {
+        listEl.innerHTML = dayEvents.map(ev => `
+          <div class="event-item">
+            <div>
+              <div class="event-time">${formatHour(ev.hour)}${ev.yearly ? `<span class="tag-yearly">YEARLY</span>` : ""}</div>
+              <div class="event-title">${ev.title}</div>
+            </div>
+            <button class="btn-del" onclick="deleteEvent('${ev.id}')">Remove</button>
+          </div>
+        `).join("");
+      }
+    }
+
+    window.deleteEvent = function(id) {
+      events = events.filter(e => e.id !== id);
+      saveEvents();
+      render();
+    };
+
+    populateMonthYearSelectors();
+    document.getElementById("monthSelect").onchange = (e) => { viewMonth = parseInt(e.target.value, 10); render(); };
+    document.getElementById("yearSelect").onchange = (e) => { viewYear = parseInt(e.target.value, 10); render(); };
+    document.getElementById("prevMonthBtn").onclick = () => changeMonth(-1);
+    document.getElementById("nextMonthBtn").onclick = () => changeMonth(1);
+
+    document.getElementById("addBtn").onclick = () => {
+      const input = document.getElementById("cmdInput");
+      previewDetailCommand(input.value);
+      input.value = "";
+    };
+
+    document.getElementById("cmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("addBtn").click();
+    });
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micBtn = document.getElementById("micBtn");
+    if (SpeechRec) {
+      const rec = new SpeechRec();
+      rec.lang = "en-IN";
+      rec.interimResults = false;
+
+      function startRecSafe() {
+        try { rec.start(); } catch (_) {}
+      }
+
+      micBtn.onclick = () => {
+        handsFreeActive = !handsFreeActive;
+        if (handsFreeActive) {
+          micBtn.classList.add("listening");
+          micBtn.textContent = "Hands-Free ON";
+          setReply('Hands-Free ON machan. "Aether" nu solli schedule sollunga, apram voice-la "OK schedule" sollunga.');
+          startRecSafe();
+        } else {
+          handsFreeActive = false;
+          micBtn.classList.remove("listening");
+          micBtn.textContent = "Hands-Free Mic";
+          setAetherAwake(false);
+          try { rec.stop(); } catch (_) {}
+          setReply("Hands-Free mic OFF pannitten machan.");
+        }
+      };
+
+      rec.onresult = (e) => {
+        const transcript = e.results[0][0].transcript.trim();
+        document.getElementById("cmdInput").value = transcript;
+        const hasWakeWord = WAKE_REGEX.test(transcript);
+
+        if (isVoiceConfirmCommand(transcript)) {
+          confirmPendingEventDirect();
+          return;
+        }
+
+        if (hasWakeWord) {
+          setAetherAwake(true);
+          const afterWake = transcript.replace(new RegExp(`^.*?${WAKE_REGEX.source}[\\s,:-]*`, "i"), "").trim();
+          if (!afterWake) {
+            setReply("Aether active machan! Endha month, date, time & event nu sollunga.", true);
+            return;
+          }
+          previewDetailCommand(afterWake);
+          return;
+        }
+
+        if (aetherAwake) {
+          previewDetailCommand(transcript);
+        } else {
+          setReply('First "Aether" nu call pannunga machan (or top badge-ah tap pannunga)—apram schedule & "OK schedule" pannalam.');
+        }
+      };
+
+      rec.onerror = () => {
+        if (!handsFreeActive) {
+          setReply("Mic permission or browser voice support kidaikkala—type box use pannu machan.");
+        }
+      };
+
+      rec.onend = () => {
+        if (handsFreeActive) {
+          setTimeout(startRecSafe, 250);
+        } else {
+          micBtn.classList.remove("listening");
+          micBtn.textContent = "Hands-Free Mic";
+        }
+      };
+    } else {
+      micBtn.onclick = () => {
+        setReply("Indha browser-la voice input illa—type box use panni schedule pannalam.");
+      };
+    }
+
+    setInterval(() => {
+      const now = new Date();
+      document.getElementById("clockStatus").textContent =
+        now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+      if (now.getMinutes() === 0 && now.getSeconds() < 3) {
+        const todayEvs = getEventsForDate(now.getFullYear(), now.getMonth(), now.getDate())
+          .filter(ev => ev.hour === now.getHours());
+        for (const ev of todayEvs) {
+          const trigKey = `${makeDateKey(now.getFullYear(), now.getMonth(), now.getDate())}-${ev.hour}-${ev.id}`;
+          if (!triggeredReminders.has(trigKey)) {
+            triggeredReminders.add(trigKey);
+            setReply(`Reminder machan! ${formatHour(ev.hour)} sharp — ${ev.title}.`, true);
+          }
+        }
+      }
+    }, 1000);
+
+    render();
+  </script>
+</body>
+</html>
